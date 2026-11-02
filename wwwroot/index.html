@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kayıt Haftası Rezervasyon Sunucusu | İşlem Zamanlama, Eşzamanlılık ve Kilitler</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    code, pre, .font-mono { font-family: 'JetBrains Mono', monospace; }
+    /* Çizgili bağlam değişimi deseni */
+    .context-switch-stripe {
+      background: repeating-linear-gradient(
+        45deg,
+        #f59e0b,
+        #f59e0b 6px,
+        #d97706 6px,
+        #d97706 12px
+      );
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Üst Başlık -->
+  <header class="bg-slate-900 text-white shadow-lg border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <span class="bg-indigo-500 text-white text-xs font-bold px-2.5 py-1 rounded-md uppercase tracking-wider">Proje II</span>
+          <h1 class="text-xl font-bold tracking-tight">Kayıt Haftası Rezervasyon Sunucusu</h1>
+        </div>
+        <p class="text-xs text-slate-400 mt-1">İşlem Zamanlama (FCFS, SJF, ONCELIK, RR), Eşzamanlılık ve İnce Taneli Kilitler</p>
+      </div>
+
+      <!-- Hızlı Aksiyonlar -->
+      <div class="flex items-center gap-2">
+        <button id="btnOrnekYukle" class="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          Varsayılan Örneği Yükle
+        </button>
+        <button id="btnSimCalistir" class="px-4 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          Simülasyonu Çalıştır
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Ana Sekmeler -->
+  <div class="bg-white border-b border-slate-200 sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-6 text-sm font-medium">
+      <button class="tab-btn py-3 border-b-2 border-indigo-600 text-indigo-600 font-semibold" data-tab="tab-simulasyon">
+        1. Simülasyon & Gantt Çizelgesi
+      </button>
+      <button class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-700" data-tab="tab-karsilastir">
+        2. Politika Karşılaştırması (4 Algoritma)
+      </button>
+      <button class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-700" data-tab="tab-canli">
+        3. Canlı Mod (Multithreading & Kilitler)
+      </button>
+      <button class="tab-btn py-3 border-b-2 border-transparent text-slate-500 hover:text-slate-700" data-tab="tab-dosyalar">
+        4. Dosyalar ve Parametreler
+      </button>
+    </div>
+  </div>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+
+    <!-- Parametre Çubuğu (Her Zaman Görünür) -->
+    <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Politika</label>
+        <select id="paramPolitika" class="w-full text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg p-2 focus:ring-2 focus:ring-indigo-500">
+          <option value="RR" selected>RR (Round Robin)</option>
+          <option value="FCFS">FCFS (İlk Gelen İlk)</option>
+          <option value="SJF">SJF (Kısa İş Öncelikli)</option>
+          <option value="ONCELIK">ONCELIK (Öncelik + Yaşlanma)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">İşçi Sayısı</label>
+        <input type="number" id="paramIsciSayisi" min="1" max="16" value="2" class="w-full text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg p-2">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Kuantum (ms)</label>
+        <input type="number" id="paramKuantum" min="1" value="20" class="w-full text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg p-2">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Bağlam Değişimi (ms)</label>
+        <input type="number" id="paramBaglam" min="0" value="5" class="w-full text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg p-2">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Yaşlanma (ms)</label>
+        <input type="number" id="paramYaslanma" min="1" value="50" class="w-full text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg p-2">
+      </div>
+      <div class="flex gap-2">
+        <button id="btnGuncelleVeCalistir" class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-lg shadow-sm transition">
+          Uygula & Çalıştır
+        </button>
+      </div>
+    </div>
+
+    <!-- SEKME 1: SİMÜLASYON & GANTT ÇİZELGESİ -->
+    <div id="tab-simulasyon" class="tab-content space-y-6">
+      
+      <!-- Özet Kartları -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Toplam Süre</span>
+          <div class="text-xl font-bold text-slate-900 mt-0.5" id="statToplamSure">-</div>
+          <span class="text-[10px] text-slate-400">milisaniye</span>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Toplam Bekleme</span>
+          <div class="text-xl font-bold text-indigo-600 mt-0.5" id="statToplamBekleme">-</div>
+          <span class="text-[10px] text-slate-400">milisaniye</span>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">En Uzun Bekleme</span>
+          <div class="text-xl font-bold text-slate-900 mt-0.5" id="statEnUzunBekleme">-</div>
+          <span class="text-[10px] text-slate-400">milisaniye</span>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Bağlam Değişimi</span>
+          <div class="text-xl font-bold text-amber-600 mt-0.5" id="statBaglamSayisi">-</div>
+          <span class="text-[10px] text-slate-400">adet geçiş</span>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/30 shadow-sm">
+          <span class="text-[11px] font-medium text-emerald-700 uppercase tracking-wider">Kabul (TAMAM)</span>
+          <div class="text-xl font-bold text-emerald-600 mt-0.5" id="statTamam">-</div>
+          <span class="text-[10px] text-emerald-500">başarılı işlem</span>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-rose-200 bg-rose-50/30 shadow-sm">
+          <span class="text-[11px] font-medium text-rose-700 uppercase tracking-wider">Ret (RED)</span>
+          <div class="text-xl font-bold text-rose-600 mt-0.5" id="statRed">-</div>
+          <span class="text-[10px] text-rose-500">kural engeli</span>
+        </div>
+      </div>
+
+      <!-- İŞÇİ ZAMAN ÇİZELGESİ (GANTT) -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">İşçi Zaman Çizelgesi (Gantt Chart)</h2>
+            <p class="text-xs text-slate-500">Yatay eksen milisaniyedir. Turuncu çizgili alanlar bağlam değişimini, kırmızı kenarlık reddedilen son parçayı gösterir.</p>
+          </div>
+          <div class="flex items-center gap-4 text-xs">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 bg-indigo-500 rounded"></span> Normal Çalışma</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 context-switch-stripe rounded"></span> Bağlam Değişimi</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 bg-rose-500 border border-rose-700 rounded"></span> Reddedilen Parça</span>
+          </div>
+        </div>
+
+        <!-- Gantt Çizelge Alanı -->
+        <div class="overflow-x-auto custom-scrollbar border border-slate-200 rounded-lg p-4 bg-slate-50" id="ganttContainer">
+          <div id="ganttChart" class="min-w-[800px] relative pb-8">
+            <!-- Dinamik JS Gantt içeriği buraya gelecek -->
+            <div class="text-center py-12 text-slate-400 text-sm">Simülasyon sonuçları bekleniyor...</div>
+          </div>
+        </div>
+
+        <!-- ZAMANDA GEZİNME (TIMELINE SCRUBBER) -->
+        <div class="bg-indigo-50/60 p-4 rounded-xl border border-indigo-100 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-600 animate-pulse"></span>
+              <span class="text-xs font-bold text-indigo-900 uppercase tracking-wider">Zamanda Gezinme (Timeline Scrubber)</span>
+            </div>
+            <div class="text-xs font-mono font-semibold text-indigo-700 bg-white px-2.5 py-1 rounded-md border border-indigo-200">
+              Seçilen An: <span id="lblSecilenZaman" class="text-indigo-900 font-bold">0</span> ms
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <input type="range" id="timelineSlider" min="0" max="100" value="0" class="w-full accent-indigo-600 cursor-pointer">
+          </div>
+
+          <!-- Seçilen Andaki Detay Görünümü -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs">
+            <!-- Hazır Kuyruk -->
+            <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+              <span class="font-semibold text-slate-700 block mb-1.5">Kuyruktaki Talepler</span>
+              <div id="anlikKuyruk" class="flex flex-wrap gap-1 text-[11px]">
+                <span class="text-slate-400 italic">Kuyruk boş</span>
+              </div>
+            </div>
+
+            <!-- İşçilerin Durumu -->
+            <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+              <span class="font-semibold text-slate-700 block mb-1.5">İşçilerin Durumu</span>
+              <div id="anlikIsciDurum" class="space-y-1 text-[11px]">
+                <span class="text-slate-400 italic">Bilgi yok</span>
+              </div>
+            </div>
+
+            <!-- Slot Sahiplikleri -->
+            <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+              <span class="font-semibold text-slate-700 block mb-1.5">Kaynak Slot Sahiplikleri</span>
+              <div id="anlikSlotlar" class="flex flex-wrap gap-1.5 text-[11px]">
+                <span class="text-slate-400 italic">Tüm slotlar boş</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TALEP TABLOSU -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">Talep Sonuç Tablosu</h2>
+            <p class="text-xs text-slate-500">Sütun başlıklarına tıklayarak sıralama yapabilirsiniz.</p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto custom-scrollbar border border-slate-200 rounded-lg">
+          <table class="w-full text-left text-xs text-slate-700">
+            <thead class="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200 cursor-pointer select-none">
+              <tr>
+                <th class="p-2.5 sortable" data-col="no">Talep No ↕</th>
+                <th class="p-2.5 sortable" data-col="varis_ms">Varış (ms) ↕</th>
+                <th class="p-2.5 sortable" data-col="islem_ms">İşlem (ms) ↕</th>
+                <th class="p-2.5 sortable" data-col="baslama_ms">Başlama (ms) ↕</th>
+                <th class="p-2.5 sortable" data-col="bitis_ms">Bitiş (ms) ↕</th>
+                <th class="p-2.5 sortable" data-col="bekleme_ms">Bekleme (ms) ↕</th>
+                <th class="p-2.5 sortable" data-col="isci">İşçi ↕</th>
+                <th class="p-2.5 sortable" data-col="durum">Sonuç ↕</th>
+                <th class="p-2.5">Açıklama / Hata Kodu</th>
+              </tr>
+            </thead>
+            <tbody id="talepTabloBody" class="divide-y divide-slate-100 font-mono">
+              <tr><td colspan="9" class="p-4 text-center text-slate-400">Veri bulunmuyor</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- SEKME 2: POLİTİKA KARŞILAŞTIRMASI -->
+    <div id="tab-karsilastir" class="tab-content hidden space-y-6">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">4 Zamanlama Politikasının Karşılaştırılması</h2>
+            <p class="text-xs text-slate-500">Mevcut dosya ve parametrelerle FCFS, SJF, ONCELIK ve RR algoritmaları aynı anda çalıştırılır.</p>
+          </div>
+          <button id="btnTumunuKarsilastir" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg shadow-sm transition">
+            Tüm Politikaları Çalıştır & Kıyasla
+          </button>
+        </div>
+
+        <!-- Özet Karşılaştırma Tablosu -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+              <tr>
+                <th class="p-3">Ölçüt (Metrik)</th>
+                <th class="p-3 text-center bg-blue-50/50">FCFS</th>
+                <th class="p-3 text-center bg-teal-50/50">SJF</th>
+                <th class="p-3 text-center bg-purple-50/50">ONCELIK</th>
+                <th class="p-3 text-center bg-indigo-50/50">RR (Kuantum)</th>
+              </tr>
+            </thead>
+            <tbody id="karsilastirmaOzetBody" class="divide-y divide-slate-100 font-mono text-slate-800">
+              <tr><td colspan="5" class="p-4 text-center text-slate-400">Karşılaştırma henüz çalıştırılmadı.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Taleplerin Politikalara Göre Sonuç Tablosu -->
+        <div class="space-y-2 pt-4">
+          <h3 class="text-xs font-bold text-slate-700 uppercase tracking-wider">Taleplerin Politikalara Göre Değişen Sonuçları</h3>
+          <p class="text-xs text-slate-500">Sarı rozet ile vurgulanan taleplerin sonucu seçilen algoritmaya göre değişiklik göstermektedir.</p>
+          
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5">Talep No</th>
+                  <th class="p-2.5">Kullanıcı & İstek</th>
+                  <th class="p-2.5 text-center">FCFS</th>
+                  <th class="p-2.5 text-center">SJF</th>
+                  <th class="p-2.5 text-center">ONCELIK</th>
+                  <th class="p-2.5 text-center">RR</th>
+                  <th class="p-2.5 text-center">Durum</th>
+                </tr>
+              </thead>
+              <tbody id="karsilastirmaDetayBody" class="divide-y divide-slate-100 font-mono">
+                <tr><td colspan="7" class="p-4 text-center text-slate-400">Veri bulunmuyor</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SEKME 3: CANLI MOD (MULTITHREADING) -->
+    <div id="tab-canli" class="tab-content hidden space-y-6">
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">Canlı Mod (İş Parçacıkları ve Kilitler)</h2>
+            <p class="text-xs text-slate-500">Talepler gerçek milisaniye bekleme süreleriyle iş parçacıklarında çalışır. İnce taneli kilitler ile veri tutarlılığı sağlanır.</p>
+          </div>
+          <button id="btnCanliModBaslat" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            Canlı Modu Başlat
+          </button>
+        </div>
+
+        <!-- İlerleme Çubuğu ve Durum -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
+          <div class="flex justify-between text-xs font-semibold text-slate-700">
+            <span id="lblCanliDurum">Hazır</span>
+            <span id="lblCanliSure">0 ms</span>
+          </div>
+          <div class="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+            <div id="canliProgress" class="bg-emerald-500 h-2.5 rounded-full transition-all duration-300 w-0"></div>
+          </div>
+        </div>
+
+        <!-- K9 Günlük Doğrulama Kartı -->
+        <div id="canliDogrulamaKarti" class="hidden p-4 rounded-xl border text-xs space-y-1">
+          <div class="font-bold text-sm flex items-center gap-1.5" id="lblDogrulamaBaslik"></div>
+          <div id="lblDogrulamaDetay" class="text-slate-600"></div>
+        </div>
+
+        <!-- İşlem Günlüğü (gunluk.jsonl) Görünümü -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">İşlem Günlüğü (gunluk.jsonl)</span>
+            <span class="text-[11px] text-slate-400">Taleplerin iş parçacıkları tarafından uygulanma sırasına göredir.</span>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-xs text-left font-mono">
+              <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                <tr>
+                  <th class="p-2.5">Sıra</th>
+                  <th class="p-2.5">Talep No</th>
+                  <th class="p-2.5">İşçi</th>
+                  <th class="p-2.5">Durum</th>
+                  <th class="p-2.5">Hata Kodu</th>
+                </tr>
+              </thead>
+              <tbody id="canliGunlukBody" class="divide-y divide-slate-100">
+              <tr><td colspan="5" class="p-4 text-center text-slate-400">Canlı mod tamamlandığında günlük burada görüntülenecektir.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SEKME 4: DOSYALAR VE PARAMETRELER -->
+    <div id="tab-dosyalar" class="tab-content hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Başlangıç Dosyası JSON -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-800">Başlangıç Dosyası (baslangic.json)</h2>
+            <label class="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer border border-slate-300">
+              Dosya Seç
+              <input type="file" id="fileInputBaslangic" accept=".json" class="hidden">
+            </label>
+          </div>
+          <textarea id="txtBaslangicJson" rows="18" class="w-full text-xs font-mono bg-slate-900 text-emerald-400 p-3 rounded-lg border border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 custom-scrollbar"></textarea>
+        </div>
+
+        <!-- Talep Dosyası JSONL -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-800">Talep Dosyası (talepler.jsonl)</h2>
+            <label class="px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md cursor-pointer border border-slate-300">
+              Dosya Seç
+              <input type="file" id="fileInputTalepler" accept=".jsonl,.txt" class="hidden">
+            </label>
+          </div>
+          <textarea id="txtTaleplerJsonl" rows="18" class="w-full text-xs font-mono bg-slate-900 text-amber-300 p-3 rounded-lg border border-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 custom-scrollbar"></textarea>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // Global uygulama durumu
+    let currentConfig = null;
+    let currentTalepler = [];
+    let lastSimResult = null;
+    let tableSortCol = 'no';
+    let tableSortAsc = true;
+
+    // Sekme Geçişleri
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.remove('border-indigo-600', 'text-indigo-600', 'font-semibold');
+          b.classList.add('border-transparent', 'text-slate-500');
+        });
+        btn.classList.add('border-indigo-600', 'text-indigo-600', 'font-semibold');
+        btn.classList.remove('border-transparent', 'text-slate-500');
+
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.getElementById(btn.dataset.tab).classList.remove('hidden');
+      });
+    });
+
+    // Varsayılan Örneği Yükle
+    async function ornekYukle() {
+      try {
+        const res = await fetch('/api/ornek');
+        const data = await res.json();
+        currentConfig = data.baslangic;
+        currentTalepler = data.talepler;
+
+        document.getElementById('txtBaslangicJson').value = data.baslangicMetin;
+        document.getElementById('txtTaleplerJsonl').value = data.taleplerMetin;
+
+        configiFormaYaz(currentConfig);
+
+        await simulasyonCalistir();
+      } catch (err) {
+        console.error('Örnek yüklenemedi:', err);
+      }
+    }
+
+    function configiFormaYaz(config) {
+      document.getElementById('paramPolitika').value = config.politika ?? 'RR';
+      document.getElementById('paramIsciSayisi').value = config.isci_sayisi ?? 2;
+      document.getElementById('paramKuantum').value = config.kuantum_ms ?? 20;
+      document.getElementById('paramBaglam').value = config.baglam_ms ?? 5;
+      document.getElementById('paramYaslanma').value = config.yaslanma_ms ?? 50;
+    }
+
+    // Parametreleri Formdan Oku
+    function parametreleriGuncelle() {
+      if (!currentConfig) currentConfig = {};
+      currentConfig.politika = document.getElementById('paramPolitika').value;
+      currentConfig.isci_sayisi = parseInt(document.getElementById('paramIsciSayisi').value) || 2;
+      currentConfig.kuantum_ms = parseInt(document.getElementById('paramKuantum').value) || 20;
+      currentConfig.baglam_ms = parseInt(document.getElementById('paramBaglam').value) || 0;
+      currentConfig.yaslanma_ms = parseInt(document.getElementById('paramYaslanma').value) || 50;
+    }
+
+    // Simülasyon Çalıştır
+    async function simulasyonCalistir() {
+      parametreleriGuncelle();
+      try {
+        const res = await fetch('/api/simulasyon', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            config: currentConfig,
+            talepler: currentTalepler
+          })
+        });
+
+        lastSimResult = await res.json();
+        guncelleOzetKartlari(lastSimResult.ozet);
+        cizGanttChart(lastSimResult);
+        guncelleTalepTablosu(lastSimResult.sonuclar);
+        ayarlaTimelineSlider(lastSimResult);
+      } catch (err) {
+        console.error('Simülasyon hatası:', err);
+      }
+    }
+
+    // Özet Kartlarını Güncelle
+    function guncelleOzetKartlari(ozet) {
+      if (!ozet) return;
+      document.getElementById('statToplamSure').textContent = ozet.toplam_sure_ms;
+      document.getElementById('statToplamBekleme').textContent = ozet.toplam_bekleme_ms;
+      document.getElementById('statEnUzunBekleme').textContent = ozet.en_uzun_bekleme_ms;
+      document.getElementById('statBaglamSayisi').textContent = ozet.baglam_degisimi;
+      document.getElementById('statTamam').textContent = ozet.tamam;
+      document.getElementById('statRed').textContent = ozet.red;
+    }
+
+    // Gantt Çizelgesini Çiz
+    function cizGanttChart(sim) {
+      const container = document.getElementById('ganttChart');
+      container.innerHTML = '';
+
+      const maxTime = Math.max(sim.ozet.toplam_sure_ms, 50);
+      const isciSayisi = sim.config.isci_sayisi;
+      const pxPerMs = Math.max(6, 750 / maxTime);
+      const totalWidth = Math.max(800, maxTime * pxPerMs + 100);
+
+      container.style.width = totalWidth + 'px';
+
+      // Zaman cetveli (Zaman ekseni)
+      const timelineAxis = document.createElement('div');
+      timelineAxis.className = 'relative h-6 border-b border-slate-300 mb-4';
+      
+      const step = maxTime <= 150 ? 10 : 25;
+      for (let t = 0; t <= maxTime; t += step) {
+        const tick = document.createElement('div');
+        tick.className = 'absolute top-0 text-[10px] font-mono text-slate-400 border-l border-slate-300 h-3 pl-1';
+        tick.style.left = (t * pxPerMs + 80) + 'px';
+        tick.textContent = t + 'ms';
+        timelineAxis.appendChild(tick);
+      }
+      container.appendChild(timelineAxis);
+
+      // Her işçi için bir satır
+      for (let isciId = 1; isciId <= isciSayisi; isciId++) {
+        const row = document.createElement('div');
+        row.className = 'relative h-12 flex items-center border-b border-slate-200 my-1 bg-white rounded-md shadow-xs';
+
+        // İşçi etiketi
+        const label = document.createElement('div');
+        label.className = 'w-20 font-bold text-xs text-slate-700 pl-2 shrink-0 flex items-center gap-1.5';
+        label.innerHTML = `<span class="w-2 h-2 rounded-full bg-indigo-500"></span>İşçi ${isciId}`;
+        row.appendChild(label);
+
+        // İşçi parçaları
+        const isciParcalari = sim.parcalar.filter(p => p.isciId === isciId);
+        isciParcalari.forEach(p => {
+          // Bağlam değişimi varsa çiz
+          if (p.baglamBaslangicMs !== null && p.baglamBitisMs !== null) {
+            const csBox = document.createElement('div');
+            csBox.className = 'absolute h-8 rounded-sm context-switch-stripe flex items-center justify-center text-[9px] font-bold text-amber-900 border border-amber-500 shadow-xs';
+            csBox.style.left = (p.baglamBaslangicMs * pxPerMs + 80) + 'px';
+            csBox.style.width = ((p.baglamBitisMs - p.baglamBaslangicMs) * pxPerMs) + 'px';
+            csBox.title = `Bağlam Değişimi: ${p.baglamBaslangicMs}ms - ${p.baglamBitisMs}ms`;
+            csBox.textContent = 'BD';
+            row.appendChild(csBox);
+          }
+
+          // Çalışma parçası kutusu
+          const workBox = document.createElement('div');
+          const isRed = p.isSonParca && p.durum === 'RED';
+          const isTamam = p.isSonParca && p.durum === 'TAMAM';
+
+          let bgClass = 'bg-indigo-500 text-white border-indigo-600';
+          if (isRed) {
+            bgClass = 'bg-rose-500 text-white border-2 border-rose-800 shadow-md ring-2 ring-rose-300';
+          } else if (isTamam) {
+            bgClass = 'bg-indigo-600 text-white border border-indigo-700';
+          }
+
+          workBox.className = `absolute h-9 rounded-md flex items-center justify-center text-xs font-bold font-mono shadow-xs cursor-pointer transition hover:opacity-90 ${bgClass}`;
+          workBox.style.left = (p.baslangicMs * pxPerMs + 80) + 'px';
+          workBox.style.width = Math.max(18, (p.bitisMs - p.baslangicMs) * pxPerMs) + 'px';
+          
+          let titleText = `Talep #${p.talepNo} (${p.baslangicMs}ms - ${p.bitisMs}ms)`;
+          if (p.isSonParca) {
+            titleText += ` | Sonuç: ${p.durum}${p.kod ? ' - ' + p.kod : ''}`;
+          }
+          workBox.title = titleText;
+          workBox.innerHTML = `T${p.talepNo}`;
+
+          row.appendChild(workBox);
+        });
+
+        container.appendChild(row);
+      }
+    }
+
+    // Zamanda Gezinme Slider Ayarı
+    function ayarlaTimelineSlider(sim) {
+      const slider = document.getElementById('timelineSlider');
+      slider.min = 0;
+      slider.max = sim.ozet.toplam_sure_ms || 100;
+      slider.value = 0;
+      guncelleTimelineAnlik(0);
+
+      slider.oninput = (e) => {
+        guncelleTimelineAnlik(parseInt(e.target.value));
+      };
+    }
+
+    // Slider hareketinde o andaki durumu göster
+    function guncelleTimelineAnlik(secilenZaman) {
+      document.getElementById('lblSecilenZaman').textContent = secilenZaman;
+      if (!lastSimResult || !lastSimResult.zamanCizelgesi) return;
+
+      // En yakın önceki snapshot'ı bul
+      const snapshots = lastSimResult.zamanCizelgesi;
+      let snapshot = snapshots[0];
+      for (let s of snapshots) {
+        if (s.zamanMs <= secilenZaman) {
+          snapshot = s;
+        } else {
+          break;
+        }
+      }
+
+      // 1. Hazır Kuyruk
+      const kuyrukDiv = document.getElementById('anlikKuyruk');
+      kuyrukDiv.innerHTML = '';
+      if (!snapshot.hazirKuyruk || snapshot.hazirKuyruk.length === 0) {
+        kuyrukDiv.innerHTML = '<span class="text-slate-400 italic">Kuyruk boş</span>';
+      } else {
+        snapshot.hazirKuyruk.forEach(no => {
+          const badge = document.createElement('span');
+          badge.className = 'px-2 py-0.5 bg-slate-200 text-slate-800 font-mono font-bold rounded';
+          badge.textContent = `T${no}`;
+          kuyrukDiv.appendChild(badge);
+        });
+      }
+
+      // 2. İşçilerin durumu
+      const isciDiv = document.getElementById('anlikIsciDurum');
+      isciDiv.innerHTML = '';
+      for (let isciId = 1; isciId <= lastSimResult.config.isci_sayisi; isciId++) {
+        const parca = lastSimResult.parcalar.find(p => p.isciId === isciId && secilenZaman >= (p.baglamBaslangicMs ?? p.baslangicMs) && secilenZaman < p.bitisMs);
+        const item = document.createElement('div');
+        item.className = 'flex items-center justify-between';
+        
+        let durumText = '<span class="text-slate-400 font-mono">Boşta</span>';
+        if (parca) {
+          if (parca.baglamBaslangicMs !== null && secilenZaman >= parca.baglamBaslangicMs && secilenZaman < parca.baglamBitisMs) {
+            durumText = `<span class="text-amber-600 font-bold font-mono">Bağlam Değişimi (T${parca.talepNo})</span>`;
+          } else {
+            durumText = `<span class="text-indigo-600 font-bold font-mono">Çalışıyor: Talep #${parca.talepNo}</span>`;
+          }
+        }
+        item.innerHTML = `<span>İşçi ${isciId}:</span> ${durumText}`;
+        isciDiv.appendChild(item);
+      }
+
+      // 3. Kaynak Slotları
+      const slotDiv = document.getElementById('anlikSlotlar');
+      slotDiv.innerHTML = '';
+      if (snapshot.slotSahipleri) {
+        Object.entries(snapshot.slotSahipleri).forEach(([slotAd, sahip]) => {
+          const chip = document.createElement('span');
+          if (sahip) {
+            chip.className = 'px-2 py-0.5 bg-indigo-100 text-indigo-800 border border-indigo-200 font-semibold rounded';
+            chip.textContent = `${slotAd}: ${sahip}`;
+          } else {
+            chip.className = 'px-2 py-0.5 bg-slate-100 text-slate-400 border border-slate-200 rounded';
+            chip.textContent = `${slotAd}: boş`;
+          }
+          slotDiv.appendChild(chip);
+        });
+      }
+    }
+
+    // Talep Tablosunu Doldur
+    function guncelleTalepTablosu(sonuclar) {
+      const tbody = document.getElementById('talepTabloBody');
+      tbody.innerHTML = '';
+
+      if (!sonuclar || sonuclar.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="p-4 text-center text-slate-400">Veri bulunmuyor</td></tr>';
+        return;
+      }
+
+      // Talep bilgileriyle birleştir
+      const birlestirilmis = sonuclar.map(s => {
+        const talep = currentTalepler.find(t => t.no === s.no) || {};
+        return { ...s, varis_ms: talep.varis_ms, islem_ms: talep.islem_ms, tur: talep.tur };
+      });
+
+      // Sıralama
+      birlestirilmis.sort((a, b) => {
+        let va = a[tableSortCol];
+        let vb = b[tableSortCol];
+        if (typeof va === 'string') return tableSortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+        return tableSortAsc ? (va - vb) : (vb - va);
+      });
+
+      birlestirilmis.forEach(row => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 transition border-b border-slate-100';
+
+        const isTamam = row.durum === 'TAMAM';
+        const durumBadge = isTamam
+          ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded">TAMAM</span>'
+          : `<span class="px-2 py-0.5 bg-rose-100 text-rose-800 font-bold rounded">RED</span>`;
+
+        const aciklama = row.kod
+          ? `<span class="text-rose-600 font-semibold">${row.kod}</span>`
+          : '<span class="text-slate-400">-</span>';
+
+        tr.innerHTML = `
+          <td class="p-2.5 font-bold">#${row.no}</td>
+          <td class="p-2.5">${row.varis_ms ?? '-'}</td>
+          <td class="p-2.5">${row.islem_ms ?? '-'}</td>
+          <td class="p-2.5 text-indigo-600">${row.baslama_ms}</td>
+          <td class="p-2.5 font-semibold">${row.bitis_ms}</td>
+          <td class="p-2.5 font-semibold text-slate-700">${row.bekleme_ms}</td>
+          <td class="p-2.5">İşçi ${row.isci}</td>
+          <td class="p-2.5">${durumBadge}</td>
+          <td class="p-2.5">${aciklama}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Tablo Sütun Başlığı Tıklaması ile Sıralama
+    document.querySelectorAll('.sortable').forEach(th => {
+      th.addEventListener('click', () => {
+        const col = th.dataset.col;
+        if (tableSortCol === col) {
+          tableSortAsc = !tableSortAsc;
+        } else {
+          tableSortCol = col;
+          tableSortAsc = true;
+        }
+        if (lastSimResult) {
+          guncelleTalepTablosu(lastSimResult.sonuclar);
+        }
+      });
+    });
+
+    // 4 Politika Karşılaştırması
+    document.getElementById('btnTumunuKarsilastir').addEventListener('click', async () => {
+      parametreleriGuncelle();
+      try {
+        const res = await fetch('/api/karsilastir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            config: currentConfig,
+            talepler: currentTalepler
+          })
+        });
+
+        const data = await res.json();
+        guncelleKarsilastirmaGorunumu(data);
+      } catch (err) {
+        console.error('Karşılaştırma hatası:', err);
+      }
+    });
+
+    function guncelleKarsilastirmaGorunumu(data) {
+      const pols = ['FCFS', 'SJF', 'ONCELIK', 'RR'];
+      const ozetBody = document.getElementById('karsilastirmaOzetBody');
+      ozetBody.innerHTML = '';
+
+      const rows = [
+        { label: 'Toplam Süre (ms)', key: 'toplam_sure_ms' },
+        { label: 'Toplam Bekleme Süresi (ms)', key: 'toplam_bekleme_ms' },
+        { label: 'En Uzun Bekleme (ms)', key: 'en_uzun_bekleme_ms' },
+        { label: 'Bağlam Değişimi Sayısı', key: 'baglam_degisimi' },
+        { label: 'Kabul Edilen Talep (TAMAM)', key: 'tamam' },
+        { label: 'Reddedilen Talep (RED)', key: 'red' },
+      ];
+
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.className = 'border-b border-slate-100 hover:bg-slate-50';
+        let cols = `<td class="p-3 font-medium text-slate-700 font-sans">${r.label}</td>`;
+        pols.forEach(p => {
+          const val = data.politikalar[p]?.ozet[r.key] ?? '-';
+          cols += `<td class="p-3 text-center font-bold">${val}</td>`;
+        });
+        tr.innerHTML = cols;
+        ozetBody.appendChild(tr);
+      });
+
+      // Detay Tablosu (Sonucu değişenler işaretlenir)
+      const detayBody = document.getElementById('karsilastirmaDetayBody');
+      detayBody.innerHTML = '';
+
+      currentTalepler.forEach(t => {
+        const tr = document.createElement('tr');
+        const isDegisen = data.degisenTalepler.includes(t.no);
+        tr.className = isDegisen ? 'bg-amber-50/70 border-b border-amber-200' : 'border-b border-slate-100 hover:bg-slate-50';
+
+        let istekStr = t.tur;
+        if (t.tur === 'rezervasyon') istekStr = `${t.kaynak} S${t.slot}`;
+        else if (t.tur === 'paket') istekStr = `Paket (${t.kalemler ? t.kalemler.length : 0} slot)`;
+        else if (t.tur === 'iptal') istekStr = `İptal ${t.kaynak} S${t.slot}`;
+
+        let cols = `
+          <td class="p-2.5 font-bold">#${t.no}</td>
+          <td class="p-2.5 font-sans">${t.kullanici} (${istekStr})</td>
+        `;
+
+        pols.forEach(p => {
+          const res = data.politikalar[p]?.sonuclar.find(s => s.no === t.no);
+          if (!res) {
+            cols += `<td class="p-2.5 text-center">-</td>`;
+          } else {
+            const isTamam = res.durum === 'TAMAM';
+            const badge = isTamam
+              ? '<span class="text-emerald-700 font-bold">TAMAM</span>'
+              : `<span class="text-rose-600 font-semibold">${res.kod || 'RED'}</span>`;
+            cols += `<td class="p-2.5 text-center">${badge}</td>`;
+          }
+        });
+
+        const statusBadge = isDegisen
+          ? '<span class="px-2 py-0.5 bg-amber-200 text-amber-900 font-bold rounded text-[10px]">DEĞİŞİYOR</span>'
+          : '<span class="text-slate-400 text-[10px]">Aynı</span>';
+
+        cols += `<td class="p-2.5 text-center">${statusBadge}</td>`;
+        tr.innerHTML = cols;
+        detayBody.appendChild(tr);
+      });
+    }
+
+    // Canlı Mod Başlat
+    document.getElementById('btnCanliModBaslat').addEventListener('click', async () => {
+      parametreleriGuncelle();
+      const btn = document.getElementById('btnCanliModBaslat');
+      btn.disabled = true;
+      btn.classList.add('opacity-50', 'cursor-not-allowed');
+
+      const lblDurum = document.getElementById('lblCanliDurum');
+      const lblSure = document.getElementById('lblCanliSure');
+      const progress = document.getElementById('canliProgress');
+      const gunlukBody = document.getElementById('canliGunlukBody');
+      const dogrulamaKarti = document.getElementById('canliDogrulamaKarti');
+
+      lblDurum.textContent = 'İş parçacıkları çalışıyor...';
+      progress.style.width = '0%';
+      dogrulamaKarti.classList.add('hidden');
+
+      const startTime = performance.now();
+      const ilerlemeId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`).replaceAll('-', '');
+      const timer = setInterval(() => {
+        lblSure.textContent = Math.round(performance.now() - startTime) + ' ms';
+      }, 50);
+      const ilerlemeTimer = setInterval(async () => {
+        try {
+          const durumRes = await fetch(`/api/canli/ilerleme/${ilerlemeId}`);
+          if (!durumRes.ok) return;
+          const durum = await durumRes.json();
+          const oran = durum.toplam > 0 ? Math.round(durum.islenen * 100 / durum.toplam) : 100;
+          progress.style.width = oran + '%';
+          lblDurum.textContent = `İş parçacıkları çalışıyor (${durum.islenen}/${durum.toplam} talep)`;
+        } catch (err) {
+          console.error('Canlı ilerleme alınamadı:', err);
+        }
+      }, 100);
+
+      try {
+        const res = await fetch('/api/canli', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            config: currentConfig,
+            talepler: currentTalepler,
+            ilerleme_id: ilerlemeId
+          })
+        });
+
+        clearInterval(timer);
+        const data = await res.json();
+        progress.style.width = '100%';
+        lblDurum.textContent = 'Tamamlandı (' + data.gunluk.length + ' talep işlendi)';
+        lblSure.textContent = data.gecenSureMs + ' ms';
+
+        // Doğrulama kartı
+        dogrulamaKarti.classList.remove('hidden');
+        if (data.dogrulamaBasarili) {
+          dogrulamaKarti.className = 'p-4 rounded-xl border border-emerald-300 bg-emerald-50 text-xs space-y-1';
+          document.getElementById('lblDogrulamaBaslik').innerHTML = '<span class="text-emerald-700">✓ K9 Madde 5 Tutarlılık Doğrulaması Başarılı!</span>';
+          document.getElementById('lblDogrulamaDetay').textContent = data.dogrulamaMesaji;
+        } else {
+          dogrulamaKarti.className = 'p-4 rounded-xl border border-rose-300 bg-rose-50 text-xs space-y-1';
+          document.getElementById('lblDogrulamaBaslik').innerHTML = '<span class="text-rose-700">✗ Günlük Tutarsızlığı Tespit Edildi</span>';
+          document.getElementById('lblDogrulamaDetay').textContent = data.dogrulamaMesaji;
+        }
+
+        // Günlük tablosunu doldur
+        gunlukBody.innerHTML = '';
+        data.gunluk.forEach(g => {
+          const tr = document.createElement('tr');
+          tr.className = 'border-b border-slate-100 hover:bg-slate-50';
+          const isTamam = g.durum === 'TAMAM';
+          const durumBadge = isTamam
+            ? '<span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded">TAMAM</span>'
+            : '<span class="px-2 py-0.5 bg-rose-100 text-rose-800 font-bold rounded">RED</span>';
+
+          tr.innerHTML = `
+            <td class="p-2.5 font-bold">#${g.sira}</td>
+            <td class="p-2.5">Talep #${g.no}</td>
+            <td class="p-2.5">İşçi ${g.isci}</td>
+            <td class="p-2.5">${durumBadge}</td>
+            <td class="p-2.5 font-semibold ${g.kod ? 'text-rose-600' : 'text-slate-400'}">${g.kod || '-'}</td>
+          `;
+          gunlukBody.appendChild(tr);
+        });
+
+      } catch (err) {
+        clearInterval(timer);
+        lblDurum.textContent = 'Hata oluştu!';
+        console.error('Canlı mod hatası:', err);
+      } finally {
+        clearInterval(ilerlemeTimer);
+        fetch(`/api/canli/ilerleme/${ilerlemeId}`, { method: 'DELETE' }).catch(() => {});
+        btn.disabled = false;
+        btn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    });
+
+    // Dosya Yüklemeleri
+    document.getElementById('fileInputBaslangic').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const content = evt.target.result;
+          document.getElementById('txtBaslangicJson').value = content;
+          currentConfig = JSON.parse(content);
+          configiFormaYaz(currentConfig);
+          simulasyonCalistir();
+        } catch (err) {
+          alert('JSON dosyası ayrıştırılamadı!');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById('fileInputTalepler').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const content = evt.target.result;
+          document.getElementById('txtTaleplerJsonl').value = content;
+          currentTalepler = content.split('\n')
+            .filter(l => l.trim().length > 0)
+            .map((l, idx) => ({ ...JSON.parse(l), no: idx + 1 }));
+          simulasyonCalistir();
+        } catch (err) {
+          alert('Talepler JSONL dosyası ayrıştırılamadı!');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Buton Dinleyicileri
+    document.getElementById('btnOrnekYukle').addEventListener('click', ornekYukle);
+    document.getElementById('btnSimCalistir').addEventListener('click', simulasyonCalistir);
+    document.getElementById('btnGuncelleVeCalistir').addEventListener('click', simulasyonCalistir);
+
+    // Sayfa Yüklendiğinde
+    window.addEventListener('DOMContentLoaded', () => {
+      ornekYukle();
+    });
+  </script>
+</body>
+</html>
